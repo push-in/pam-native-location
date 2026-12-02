@@ -1,6 +1,10 @@
 {
     "name": "pushinbr/pam-native-location",
     "description": "Device location for PAM Native: current and last known position, watches, and the location services switch.",
+    "homepage": "https://pamphp.com/native/location-and-sensors/",
+    "support": {
+        "docs": "https://pamphp.com/native/location-and-sensors/"
+    },
     "type": "pam-native-plugin",
     "license": "Apache-2.0",
     "keywords": [
