@@ -33,12 +33,22 @@ final class Location
      * One fix. A cached position at most `$maximumAgeMs` old is returned
      * without waiting for a new one.
      *
+     * `$highAccuracy`: null (default) asks for the most precise fix the app
+     * may have. On Android that is GPS when the app declares
+     * ACCESS_FINE_LOCATION in its pam-native.json, and a balanced, network
+     * based fix when it does not (the plugin declares only
+     * ACCESS_COARSE_LOCATION). `true` on Android without ACCESS_FINE_LOCATION
+     * declared fails with LocationError::Permission, naming the line to add.
+     * On iOS `true` is never an error: there is no manifest declaration, the
+     * user picks precise or approximate. Either way, a user who allowed only
+     * approximate location gets a position with `precise` false.
+     *
      * @param Closure(LocationPosition): void $callback
      * @param Closure(string): void|null $failure "<code>: <detail>", see LocationError::fromFailure()
      */
     public static function current(
         Closure $callback,
-        bool $highAccuracy = true,
+        ?bool $highAccuracy = null,
         int $timeoutMs = 10_000,
         int $maximumAgeMs = 30_000,
         ?Closure $failure = null,
@@ -46,11 +56,10 @@ final class Location
         return NativeModules::call(
             'location',
             'current',
-            [
-                'highAccuracy' => $highAccuracy,
+            self::withAccuracy([
                 'maximumAgeMs' => max(0, min(300_000, $maximumAgeMs)),
                 'timeoutMs' => max(1_000, min(60_000, $timeoutMs)),
-            ],
+            ], $highAccuracy),
             static function ($result) use ($callback, $failure): void {
                 if ($result->status === ModuleResultStatus::Failure) {
                     if ($failure !== null) {
@@ -72,13 +81,14 @@ final class Location
      * on Android. Updates stop with clearWatch(); the app decides when to
      * watch (for example only in the foreground). `$failure` receives a
      * start error (LocationError::Permission, LocationError::Disabled).
+     * `$highAccuracy` works as in current().
      *
      * @param Closure(LocationPosition): void $callback
      * @param Closure(string): void|null $failure "<code>: <detail>", see LocationError::fromFailure()
      */
     public static function watch(
         Closure $callback,
-        bool $highAccuracy = true,
+        ?bool $highAccuracy = null,
         float $distanceFilterMeters = 0.0,
         int $intervalMs = 5_000,
         ?Closure $failure = null,
@@ -92,11 +102,10 @@ final class Location
         NativeModules::call(
             'location',
             'watch',
-            [
+            self::withAccuracy([
                 'distanceFilterMeters' => max(0.0, min(100_000.0, $distanceFilterMeters)),
-                'highAccuracy' => $highAccuracy,
                 'intervalMs' => max(0, min(3_600_000, $intervalMs)),
-            ],
+            ], $highAccuracy),
             static function ($result) use ($subscription): void {
                 $watch = self::$subscriptions[$subscription] ?? null;
                 if ($result->status === ModuleResultStatus::Failure) {
@@ -278,6 +287,23 @@ final class Location
         );
     }
 
+    /**
+     * Without a choice the payload has no `highAccuracy`: the host then asks for
+     * what the app's manifest allows.
+     *
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    private static function withAccuracy(array $payload, ?bool $highAccuracy): array
+    {
+        if ($highAccuracy !== null) {
+            $payload['highAccuracy'] = $highAccuracy;
+        }
+        ksort($payload);
+
+        return $payload;
+    }
+
     /** @param array<string, mixed> $values */
     private static function position(array $values): LocationPosition
     {
@@ -289,6 +315,8 @@ final class Location
             speed: (float) ($values['speed'] ?? 0.0),
             bearing: (float) ($values['bearing'] ?? 0.0),
             timestamp: (int) ($values['timestamp'] ?? 0),
+            // Hosts before 0.2.0 declared ACCESS_FINE_LOCATION for every app.
+            precise: (bool) ($values['precise'] ?? true),
         );
     }
 }
