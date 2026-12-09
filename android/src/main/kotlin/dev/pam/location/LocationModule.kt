@@ -49,11 +49,13 @@ import java.util.concurrent.atomic.AtomicInteger
  * ([LocationFailure]).
  *
  * @param usePlayServices null detects Google Play Services; tests force a path.
+ * @param declaresFineLocation null reads the app's manifest; tests force one.
  */
 @SuppressLint("MissingPermission")
 class LocationModule(
     private val context: Context,
     usePlayServices: Boolean? = null,
+    private val declaresFineLocation: Boolean? = null,
 ) : NativeModule, AutoCloseable {
     private val manager = context.getSystemService(LocationManager::class.java)
     private val main = Handler(Looper.getMainLooper())
@@ -72,7 +74,7 @@ class LocationModule(
 
     /** Whether the app's manifest asks for ACCESS_FINE_LOCATION (the plugin itself asks only for COARSE). */
     private val fineDeclared: Boolean by lazy {
-        runCatching {
+        declaresFineLocation ?: runCatching {
             val packages = context.packageManager
             val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 packages.getPackageInfo(

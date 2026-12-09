@@ -17,7 +17,6 @@ import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.tasks.Tasks
-import dev.pam.nativeapp.PamActivity
 import dev.pam.nativeapp.protocol.WireMap
 import dev.pam.nativeapp.protocol.WireValue
 import java.util.concurrent.CountDownLatch
@@ -62,7 +61,7 @@ class LocationModuleInstrumentedTest {
         module = LocationModule(context, usePlayServices = false)
         // Android 10+ only delivers updates to a foreground app (no background location), like the real app.
         activity = instrumentation.startActivitySync(
-            Intent(context, PamActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            Intent(context, LocationTestActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }
 
@@ -163,6 +162,53 @@ class LocationModuleInstrumentedTest {
         assertEquals(WireValue.Flag(true), WireMap.decode(opened.second)["opened"])
         SystemClock.sleep(1_000)
         pressBack()
+    }
+
+    @Test
+    fun aPositionSaysItIsPreciseWhenFineLocationIsGranted() {
+        // setUp() granted ACCESS_FINE_LOCATION, which the test app declares.
+        val fix = CountDownLatch(1)
+        val result = AtomicReference<Pair<ModuleResultStatus, ByteArray>>()
+        module.invoke("current", WireMap.encode(mapOf(
+            "highAccuracy" to WireValue.Flag(true),
+            "timeoutMs" to WireValue.Integer(10_000),
+            "maximumAgeMs" to WireValue.Integer(0),
+        )), completion(result, fix))
+        SystemClock.sleep(300)
+        manager.setTestProviderLocation(LocationManager.GPS_PROVIDER, mock(-15.79, -47.88))
+        assertTrue("current must deliver the mock fix", fix.await(10, TimeUnit.SECONDS))
+        assertEquals(result.get().second.decodeToString(), ModuleResultStatus.SUCCESS, result.get().first)
+        assertEquals(WireValue.Flag(true), WireMap.decode(result.get().second)["precise"])
+    }
+
+    @Test
+    fun highAccuracyWithoutFineLocationInTheManifestIsAConfigurationError() {
+        // An app on the plugin's own manifest: ACCESS_COARSE_LOCATION only.
+        val coarseOnly = LocationModule(context, usePlayServices = false, declaresFineLocation = false)
+        try {
+            for (method in listOf("current", "watch")) {
+                val asked = call(coarseOnly, method, mapOf(
+                    "highAccuracy" to WireValue.Flag(true),
+                    "timeoutMs" to WireValue.Integer(2_000),
+                ))
+                assertEquals(ModuleResultStatus.FAILURE, asked.first)
+                assertEquals(
+                    "permission: highAccuracy needs android.permission.ACCESS_FINE_LOCATION: " +
+                        "add it to \"android.permissions\" in pam-native.json",
+                    asked.second.decodeToString(),
+                )
+            }
+            // Without the request, the fix is as precise as the manifest allows.
+            manager.setTestProviderLocation(LocationManager.GPS_PROVIDER, mock(-15.8, -47.9))
+            SystemClock.sleep(300)
+            val balanced = call(coarseOnly, "current", mapOf(
+                "timeoutMs" to WireValue.Integer(5_000),
+                "maximumAgeMs" to WireValue.Integer(60_000),
+            ))
+            assertEquals(balanced.second.decodeToString(), ModuleResultStatus.SUCCESS, balanced.first)
+        } finally {
+            coarseOnly.close()
+        }
     }
 
     @Test
