@@ -1,6 +1,7 @@
 package dev.pam.location
 
 import android.app.Activity
+import com.google.android.gms.location.Priority
 
 /**
  * Why a location call failed, sent to PHP as "<code>: <detail>" (1.35.0).
@@ -62,3 +63,6 @@ internal fun highAccuracyFor(requested: Boolean?, fineDeclared: Boolean): Boolea
 internal const val FINE_LOCATION_NOT_DECLARED =
     "highAccuracy needs android.permission.ACCESS_FINE_LOCATION: add it to \"android.permissions\" in pam-native.json"
 
+/** The fused provider's priority for a call (the LocationManager path orders its providers the same way). */
+internal fun locationPriority(highAccuracy: Boolean): Int =
+    if (highAccuracy) Priority.PRIORITY_HIGH_ACCURACY else Priority.PRIORITY_BALANCED_POWER_ACCURACY

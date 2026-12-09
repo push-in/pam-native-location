@@ -196,4 +196,27 @@ $assert(
     'highAccuracy without ACCESS_FINE_LOCATION in the manifest must fail as Permission, naming the missing line.',
 );
 
+// Without a choice, highAccuracy stays out of the payload: the host asks for what the app's
+// manifest allows (GPS with ACCESS_FINE_LOCATION declared, a balanced fix without it).
+// 0.1 always sent true, which an app on the plugin's COARSE-only manifest cannot get.
+$sentAccuracy = static function (): array {
+    $payload = Wire::decodeMap(TestDiagnostics::$moduleCall['payload']);
+
+    return [array_key_exists('highAccuracy', $payload), $payload['highAccuracy'] ?? null];
+};
+Location::current(static function (LocationPosition $_): void {
+});
+$assert($sentAccuracy() === [false, null], 'current() without highAccuracy must leave it out of the payload.');
+Location::watch(static function (LocationPosition $_): void {
+});
+$assert($sentAccuracy() === [false, null], 'watch() without highAccuracy must leave it out of the payload.');
+foreach ([true, false] as $choice) {
+    Location::current(static function (LocationPosition $_): void {
+    }, highAccuracy: $choice);
+    $assert($sentAccuracy() === [true, $choice], 'current() must send an explicit highAccuracy.');
+    Location::watch(static function (LocationPosition $_): void {
+    }, $choice);
+    $assert($sentAccuracy() === [true, $choice], 'watch() must send an explicit (positional) highAccuracy.');
+}
+
 echo "LOCATION_OK lastKnown servicesEnabled requestServices openSettings typed-errors approximate-default\n";

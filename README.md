@@ -40,7 +40,8 @@ use Pam\Native\Location\LocationPosition;
 
 Location::current(
     static function (LocationPosition $position): void {
-        // $position->latitude, $position->longitude, $position->accuracy
+        // $position->latitude, $position->longitude, $position->accuracy,
+        // $position->precise (false: the user allowed only approximate location)
     },
     failure: static function (string $failure): void {
         $error = LocationError::fromFailure($failure); // Permission, Disabled, Unavailable, Timeout
@@ -64,10 +65,36 @@ Location::current(
 
 | Platform | Declared by the plugin |
 | --- | --- |
-| Android | `android.permission.ACCESS_FINE_LOCATION`, `android.permission.ACCESS_COARSE_LOCATION` |
+| Android | `android.permission.ACCESS_COARSE_LOCATION` |
 | iOS | `NSLocationWhenInUseUsageDescription` ("Use your location.") |
 
 Native module: `location` (Android and iOS).
+
+### Precise location
+
+The plugin asks only for approximate location on Android. From 2027-01-27, Google Play wants a Play Console declaration from every app that requests `ACCESS_FINE_LOCATION`, explaining why approximate location is not enough. An app that only needs the city, the weather or the nearest store skips it.
+
+An app that needs GPS precision (turn-by-turn, a delivery tracker) declares the permission in its `pam-native.json` and sends that declaration (see [Publishing your app](https://pamphp.com/native/app-store-submission/)):
+
+```json
+{
+    "android": {
+        "permissions": ["android.permission.ACCESS_FINE_LOCATION"]
+    }
+}
+```
+
+- `highAccuracy` left out (the default) asks for the most precise fix the app may have. On Android, that is GPS with `ACCESS_FINE_LOCATION` declared, and a balanced, network-based fix without it.
+- `highAccuracy: true` on Android without `ACCESS_FINE_LOCATION` declared fails with `LocationError::Permission`, and the detail names the line to add. It is a build configuration error. On iOS it is never an error: there is no manifest declaration, and the user picks precise or approximate in the system dialog.
+- `$position->precise` says whether the user allowed precise location: on Android, `ACCESS_FINE_LOCATION` granted; on iOS, full accuracy. With `false`, the position is an approximate area of a few kilometres (see `$position->accuracy`). A user who chose approximate is not an error.
+
+<a id="upgrading"></a>
+## <picture><img src=".github/assets/icons/layers.svg" width="22" height="22" alt=""></picture> Upgrading to 0.2
+
+1. The plugin no longer declares `ACCESS_FINE_LOCATION`.
+2. `highAccuracy` defaults to the app's manifest: GPS when the app declares `ACCESS_FINE_LOCATION`, a balanced fix when it does not.
+3. An app that wants GPS adds `android.permission.ACCESS_FINE_LOCATION` to `android.permissions` in `pam-native.json`; on Google Play that needs the declaration from 2027-01-27.
+4. `highAccuracy: true` without `ACCESS_FINE_LOCATION` is a configuration error (`LocationError::Permission`) on Android.
 
 <a id="migrating-from-the-core"></a>
 ## <picture><img src=".github/assets/icons/layers.svg" width="22" height="22" alt=""></picture> Migrating from the core
@@ -82,6 +109,8 @@ The 1.46 core keeps the old class names (`Pam\Native\System\...` and the top-lev
 ```bash
 php tests/run.php            # after composer install
 PAM_NATIVE_SRC=../pam-native/packages/native/src php tests/run.php
+# Android: compile, lint, JVM tests; connectedDebugAndroidTest on an emulator
+../pam-native/android/gradlew -p android -PpamNativeAndroid=../pam-native/android assembleDebug testDebugUnitTest lintDebug
 ```
 
 <a id="docs"></a>

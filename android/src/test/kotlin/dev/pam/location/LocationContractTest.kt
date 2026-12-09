@@ -1,6 +1,7 @@
 package dev.pam.location
 
 import android.app.Activity
+import com.google.android.gms.location.Priority
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -88,6 +89,23 @@ class LocationContractTest {
         // No request: as precise as the manifest allows.
         assertTrue(highAccuracyFor(requested = null, fineDeclared = true))
         assertFalse(highAccuracyFor(requested = null, fineDeclared = false))
+    }
+
+    @Test
+    fun withoutAChoiceTheFixFollowsTheAppManifest() {
+        // PHP leaves highAccuracy out of the payload when the app does not choose (0.2.0).
+        assertEquals(
+            Priority.PRIORITY_HIGH_ACCURACY,
+            locationPriority(highAccuracyFor(requested = null, fineDeclared = true)),
+        )
+        assertEquals(
+            Priority.PRIORITY_BALANCED_POWER_ACCURACY,
+            locationPriority(highAccuracyFor(requested = null, fineDeclared = false)),
+        )
+        assertEquals(
+            Priority.PRIORITY_BALANCED_POWER_ACCURACY,
+            locationPriority(highAccuracyFor(requested = false, fineDeclared = true)),
+        )
     }
 
     @Test

@@ -411,8 +411,7 @@ class LocationModule(
         ((WireMap.decode(payload)["subscription"] as? WireValue.Integer)?.value
             ?: error("Missing location subscription")).toInt()
 
-    private fun priority(highAccuracy: Boolean): Int =
-        if (highAccuracy) Priority.PRIORITY_HIGH_ACCURACY else Priority.PRIORITY_BALANCED_POWER_ACCURACY
+    private fun priority(highAccuracy: Boolean): Int = locationPriority(highAccuracy)
 
     private fun preferredProviders(highAccuracy: Boolean): List<String> {
         val requested = if (highAccuracy) {
