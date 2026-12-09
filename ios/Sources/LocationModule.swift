@@ -265,7 +265,9 @@ public final class LocationModule: NSObject, NativeModule, ClosableNativeModule,
         return Int(value)
     }
 
-    fileprivate static func encode(_ location: CLLocation) throws -> Data {
+    /// `precise`: the user allowed precise location. With reduced accuracy (iOS 14+),
+    /// Core Location hands out an approximate position.
+    fileprivate static func encode(_ location: CLLocation, precise: Bool) throws -> Data {
         try WireMap.encode([
             "latitude": .decimal(location.coordinate.latitude),
             "longitude": .decimal(location.coordinate.longitude),
@@ -274,12 +276,13 @@ public final class LocationModule: NSObject, NativeModule, ClosableNativeModule,
             "speed": .decimal(max(0, location.speed)),
             "bearing": .decimal(max(0, location.course)),
             "timestamp": .integer(Int64(location.timestamp.timeIntervalSince1970 * 1_000)),
+            "precise": .flag(precise),
         ])
     }
 
     private func finish(_ location: CLLocation, _ completion: @escaping ModuleCompletion) {
         do {
-            completion(.success, try Self.encode(location))
+            completion(.success, try Self.encode(location, precise: manager.accuracyAuthorization == .fullAccuracy))
         } catch {
             completion(.failure, LocationFailure.unavailable.payload(error.localizedDescription))
         }
@@ -309,7 +312,10 @@ private final class LocationWatch: NSObject, CLLocationManagerDelegate {
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let location = locations.last,
-              let data = try? LocationModule.encode(location) else { return }
+              let data = try? LocationModule.encode(
+                  location,
+                  precise: manager.accuracyAuthorization == .fullAccuracy
+              ) else { return }
         channel.offer(data)
     }
 

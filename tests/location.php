@@ -140,4 +140,60 @@ $assert($opened === true, 'Location::openSettings must report whether the screen
 Location::openSettings();
 Runtime::dispatchModuleResult(TestDiagnostics::$moduleCall['requestId'], ModuleResultStatus::Failure->value, 'unavailable: x');
 
-echo "LOCATION_OK lastKnown servicesEnabled requestServices openSettings typed-errors\n";
+// 0.2.0: approximate location by default. The plugin declares only ACCESS_COARSE_LOCATION;
+// an app that wants precision declares ACCESS_FINE_LOCATION in its own pam-native.json.
+$plugin = json_decode((string) file_get_contents(dirname(__DIR__).'/pam-native.plugin.json'), true, 512, JSON_THROW_ON_ERROR);
+$assert(
+    $plugin['android']['permissions'] === ['android.permission.ACCESS_COARSE_LOCATION'],
+    'The plugin must declare only ACCESS_COARSE_LOCATION, so apps that need no precision skip Play\'s declaration.',
+);
+$approximate = null;
+Location::current(static function (LocationPosition $position) use (&$approximate): void {
+    $approximate = $position;
+}, highAccuracy: false);
+Runtime::dispatchModuleResult(
+    TestDiagnostics::$moduleCall['requestId'],
+    ModuleResultStatus::Success->value,
+    Wire::map(['latitude' => -23.55, 'longitude' => -46.63, 'accuracy' => 2_000.0, 'timestamp' => 1_785_000_000_000, 'precise' => false]),
+);
+$assert(
+    $approximate instanceof LocationPosition && $approximate->precise === false && $approximate->accuracy === 2_000.0,
+    'A position from an approximate-only grant must carry precise: false.',
+);
+$exact = null;
+Location::lastKnown(static function (LocationPosition $position) use (&$exact): void {
+    $exact = $position;
+});
+Runtime::dispatchModuleResult(
+    TestDiagnostics::$moduleCall['requestId'],
+    ModuleResultStatus::Success->value,
+    Wire::map(['latitude' => -23.55, 'longitude' => -46.63, 'accuracy' => 5.0, 'timestamp' => 1_785_000_000_000, 'precise' => true]),
+);
+$assert($exact instanceof LocationPosition && $exact->precise === true, 'A precise grant must carry precise: true.');
+$assert(
+    (new LocationPosition(1.0, 2.0, 3.0, 0.0, 0.0, 0.0, 0))->precise === true,
+    'A position built without precise (code written for 0.1) stays precise, as every 0.1 position was.',
+);
+$configurationFailure = null;
+Location::current(
+    static function (LocationPosition $_): void {
+        throw new RuntimeException('highAccuracy without ACCESS_FINE_LOCATION in the manifest must not resolve.');
+    },
+    highAccuracy: true,
+    failure: static function (string $message) use (&$configurationFailure): void {
+        $configurationFailure = $message;
+    },
+);
+Runtime::dispatchModuleResult(
+    TestDiagnostics::$moduleCall['requestId'],
+    ModuleResultStatus::Failure->value,
+    'permission: highAccuracy needs android.permission.ACCESS_FINE_LOCATION: add it to "android.permissions" in pam-native.json',
+);
+$assert(
+    $configurationFailure !== null
+        && LocationError::fromFailure($configurationFailure) === LocationError::Permission
+        && str_contains(LocationError::detail($configurationFailure), '"android.permissions" in pam-native.json'),
+    'highAccuracy without ACCESS_FINE_LOCATION in the manifest must fail as Permission, naming the missing line.',
+);
+
+echo "LOCATION_OK lastKnown servicesEnabled requestServices openSettings typed-errors approximate-default\n";

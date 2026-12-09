@@ -73,6 +73,34 @@ class LocationContractTest {
     }
 
     @Test
+    fun highAccuracyNeedsFineLocationInTheAppManifest() {
+        // 0.2.0: the plugin declares only COARSE; precision is the app's own declaration.
+        val error = runCatching { highAccuracyFor(requested = true, fineDeclared = false) }.exceptionOrNull()
+        assertTrue("highAccuracy without FINE declared must fail, got $error", error is LocationException)
+        assertEquals(
+            "permission: highAccuracy needs android.permission.ACCESS_FINE_LOCATION: " +
+                "add it to \"android.permissions\" in pam-native.json",
+            locationFailurePayload(error!!).decodeToString(),
+        )
+        assertTrue(highAccuracyFor(requested = true, fineDeclared = true))
+        assertFalse(highAccuracyFor(requested = false, fineDeclared = true))
+        assertFalse(highAccuracyFor(requested = false, fineDeclared = false))
+        // No request: as precise as the manifest allows.
+        assertTrue(highAccuracyFor(requested = null, fineDeclared = true))
+        assertFalse(highAccuracyFor(requested = null, fineDeclared = false))
+    }
+
+    @Test
+    fun pluginDeclaresOnlyCoarseLocation() {
+        val manifest = pluginFile("pam-native.plugin.json").readText()
+        assertTrue(manifest.contains("\"android.permission.ACCESS_COARSE_LOCATION\""))
+        assertFalse(
+            "an app that needs precision declares ACCESS_FINE_LOCATION itself",
+            manifest.contains("ACCESS_FINE_LOCATION"),
+        )
+    }
+
+    @Test
     fun pluginShipsTheFusedProvider() {
         val manifest = pluginFile("pam-native.plugin.json").readText()
         assertTrue(manifest.contains("\"com.google.android.gms:play-services-location:"))
@@ -81,7 +109,10 @@ class LocationContractTest {
     /** The plugin root: `pam.plugin.dir`, else the nearest parent holding pam-native.plugin.json. */
     private fun pluginFile(path: String): File {
         System.getProperty("pam.plugin.dir")?.let { return File(it, path) }
-        val starts = listOf(File("").absoluteFile, File(javaClass.protectionDomain.codeSource.location.toURI()))
+        val starts = listOfNotNull(
+            File("").absoluteFile,
+            javaClass.protectionDomain?.codeSource?.location?.toURI()?.let(::File),
+        )
         for (start in starts) {
             var directory: File? = start
             while (directory != null) {

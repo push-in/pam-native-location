@@ -16,6 +16,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -69,6 +70,23 @@ class LocationModule(
         LocationServices.getFusedLocationProviderClient(context)
     }
 
+    /** Whether the app's manifest asks for ACCESS_FINE_LOCATION (the plugin itself asks only for COARSE). */
+    private val fineDeclared: Boolean by lazy {
+        runCatching {
+            val packages = context.packageManager
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packages.getPackageInfo(
+                    context.packageName,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong()),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                packages.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+            }
+            info.requestedPermissions?.contains(Manifest.permission.ACCESS_FINE_LOCATION) == true
+        }.getOrDefault(false)
+    }
+
     override fun invoke(method: String, payload: ByteArray, completion: ModuleCompletion) {
         runCatching {
             when (method) {
@@ -95,9 +113,9 @@ class LocationModule(
     }
 
     private fun current(payload: ByteArray, completion: ModuleCompletion) {
-        requireReady()
         val values = WireMap.decode(payload)
-        val highAccuracy = (values["highAccuracy"] as? WireValue.Flag)?.value ?: true
+        val highAccuracy = highAccuracyFor((values["highAccuracy"] as? WireValue.Flag)?.value, fineDeclared)
+        requireReady()
         val timeoutMs = ((values["timeoutMs"] as? WireValue.Integer)?.value ?: 10_000L)
             .coerceIn(1_000L, 60_000L)
         val maximumAgeMs = ((values["maximumAgeMs"] as? WireValue.Integer)?.value ?: 30_000L)
@@ -230,9 +248,9 @@ class LocationModule(
      * `intervalMs`; fixes are buffered in a WatchChannel read by `next`.
      */
     private fun watch(payload: ByteArray, completion: ModuleCompletion) {
-        requireReady()
         val values = WireMap.decode(payload)
-        val highAccuracy = (values["highAccuracy"] as? WireValue.Flag)?.value ?: true
+        val highAccuracy = highAccuracyFor((values["highAccuracy"] as? WireValue.Flag)?.value, fineDeclared)
+        requireReady()
         val intervalMs = ((values["intervalMs"] as? WireValue.Integer)?.value ?: 5_000L)
             .coerceIn(0L, 3_600_000L)
         val distance = when (val value = values["distanceFilterMeters"]) {
@@ -443,8 +461,14 @@ class LocationModule(
                     if (location.hasBearing()) location.bearing.toDouble() else 0.0,
                 ),
                 "timestamp" to WireValue.Integer(location.time),
+                // Without FINE granted, Android hands out an approximate position (about 2 km).
+                "precise" to WireValue.Flag(fineGranted()),
             ),
         )
+
+    private fun fineGranted(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
 
     private companion object {
         const val PERMISSION_REQUIRED = "Location permission is required"

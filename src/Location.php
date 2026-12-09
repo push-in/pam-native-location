@@ -289,6 +289,8 @@ final class Location
             speed: (float) ($values['speed'] ?? 0.0),
             bearing: (float) ($values['bearing'] ?? 0.0),
             timestamp: (int) ($values['timestamp'] ?? 0),
+            // Hosts before 0.2.0 declared ACCESS_FINE_LOCATION for every app.
+            precise: (bool) ($values['precise'] ?? true),
         );
     }
 }
